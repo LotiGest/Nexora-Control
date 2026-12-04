@@ -57,7 +57,7 @@ export function createProvisionWorker({verify=verifyFirebaseAdmin,fetcher=fetch,
   const path=new URL(request.url).pathname;
   if(request.method!=='POST'||!['/api/provision/preview','/api/provision/prepare','/api/provision/sync-preview','/api/provision/sync','/api/provision/siac-invite'].includes(path))return json(404,{error:'not_found'});
   if(request.headers.get('origin')!==new URL(request.url).origin)return json(403,{error:'forbidden_origin'});
-  let project,admin;try{project=firebaseProject(env,true);admin=await verify(request.headers.get('authorization'),env);if(admin.project!==project)throw new AuthFailure(403,'Proyecto incorrecto.');}catch(e){return json(e instanceof AuthFailure?e.status:503,{error:'authorization_failed'});}
+  let project,admin;try{project=firebaseProject(env,true);admin=await verify(request.headers.get('authorization'),env,{requireSecondFactor:path==='/api/provision/siac-invite'});if(admin.project!==project)throw new AuthFailure(403,'Proyecto incorrecto.');}catch(e){return json(e instanceof AuthFailure?e.status:503,{error:'authorization_failed'});}
   let raw;try{raw=await readJsonLimited(request,2048);if(!raw||typeof raw!=='object'||Array.isArray(raw)||typeof raw.contractId!=='string'||!key.test(raw.contractId)||Object.keys(raw).some(k=>!['contractId','revision'].includes(k)))throw Error();}catch{return json(400,{error:'invalid_request'});}
   const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Tegucigalpa',year:'numeric',month:'2-digit',day:'2-digit'}).format(now());
   const sync=path.endsWith('/sync')||path.endsWith('/sync-preview');

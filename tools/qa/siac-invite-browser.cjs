@@ -38,7 +38,7 @@ async function main(){
  let markerPresent=true;
  const installation={SIAC_INSTALLATION_ID:slug,NEXORA_ENVIRONMENT:'qa',DB,BUCKET:{head:async key=>markerPresent&&key==='nexora-qa/'+slug+'/'+marker?{}:null}};
  const worker=createProvisionWorker({
-  verify:async header=>{if(header!=='Bearer qa-admin')throw new AuthFailure(403,'denied');return {project,uid:'admin'};},
+  verify:async(header,_env,{requireSecondFactor})=>{if(header!=='Bearer qa-admin'&&!(header==='Bearer qa-single'&&!requireSecondFactor))throw new AuthFailure(403,'denied');return {project,uid:'admin'};},
   now:()=>new Date('2026-11-28T12:00:00Z'),journal:{saveSiacPreview:async()=>{}},
   fetcher:async url=>{const [col,contract]=new URL(url).pathname.split('/').slice(-2);assert.equal(contract,id);return Response.json({name:'projects/'+project+'/databases/(default)/documents/'+col+'/'+id,fields:encode(records[col]).mapValue.fields});}
  });
@@ -46,6 +46,7 @@ async function main(){
  const call=(action,payload,token='qa-admin')=>worker.fetch(new Request(origin+'/api/provision/'+action,{method:'POST',headers:{origin,authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify(payload)}),env);
  const {revision}=await(await call('preview',{contractId:id})).json(),payload={contractId:id,revision};
  assert.equal((await call('siac-invite',payload,'non-admin')).status,403);
+ assert.equal((await call('siac-invite',payload,'qa-single')).status,403);
  markerPresent=false;assert.equal((await call('siac-invite',payload)).status,409);markerPresent=true;
  records.nexoraCommercialLicenses.state='suspended';assert.equal((await call('siac-invite',payload)).status,409);records.nexoraCommercialLicenses.state='issued';
  assert.equal((await call('siac-invite',{...payload,revision:'obsolete'})).status,409);

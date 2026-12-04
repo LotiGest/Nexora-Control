@@ -81,5 +81,8 @@ export async function verifyFirebaseAdmin(header,env={},options={}){
  if(!ok)throw new AuthFailure(401,'Firma de autenticación incorrecta.');
  if(!ADMITTED_EMAILS.has(claims.email.trim().toLowerCase())||
   !allowlistedUid(env.NEXORA_ADMIN_UIDS,claims.sub))throw new AuthFailure(403,'Cuenta sin autorización para administrar licencias.');
+ if(options.requireSecondFactor===true&&
+  (typeof claims.firebase.sign_in_second_factor!=='string'||!claims.firebase.sign_in_second_factor.trim()))
+  throw new AuthFailure(403,'Se requiere segundo factor para emitir la invitación.');
  return Object.freeze({uid:claims.sub,email:claims.email.trim().toLowerCase(),project});
 }

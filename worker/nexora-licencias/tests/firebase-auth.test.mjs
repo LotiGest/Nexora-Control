@@ -64,3 +64,10 @@ test('QA requires an independent Firebase project and rejects signed production 
  for(const project of [undefined,'nexora-control-717c6','https://invalid.example'])assert.throws(()=>firebaseProject({...env,NEXORA_FIREBASE_PROJECT_ID:project},true),e=>e.status===503);
  assert.throws(()=>firebaseProject(active,true),e=>e.status===503);
 });
+
+test('first administrator issuance requires evidence of a second factor in the signed Firebase session',async()=>{
+ const options={...opts,requireSecondFactor:true};
+ await assert.rejects(verifyFirebaseAdmin('Bearer '+sign(),active,options),e=>e.status===403);
+ const session=await verifyFirebaseAdmin('Bearer '+sign({...claims,firebase:{...claims.firebase,sign_in_second_factor:'totp'}}),active,options);
+ assert.equal(session.uid,claims.sub);
+});
