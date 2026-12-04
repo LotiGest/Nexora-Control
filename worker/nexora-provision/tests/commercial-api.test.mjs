@@ -8,3 +8,25 @@ test('server verifies four QA records, requires fresh preview, invokes trusted a
 test('rejects foreign origin, real project, browser resource overrides, invalid license and stale preview',async()=>{const f=fixture();assert.equal((await f.call('preview',{contractId:id},env,'https://foreign.example')).status,403);assert.equal((await f.call('preview',{contractId:id},{...env,NEXORA_FIREBASE_PROJECT_ID:'nexora-control-717c6'})).status,503);assert.equal((await f.call('preview',{contractId:id,databaseId:'prod'})).status,400);const {revision}=await (await f.call('preview',{contractId:id})).json();f.data.nexoraCommercialLicenses.version=2;assert.equal((await f.call('prepare',{contractId:id,revision})).status,409);f.data.nexoraCommercialLicenses.state='suspended';assert.equal((await f.call('preview',{contractId:id})).status,409);assert.equal(f.calls(),0);});
 
 test('sync requires a journaled QA resource and fresh commercial revision; suspended license is valid for synchronization',async()=>{const f=fixture(),{revision}=await(await f.call('preview',{contractId:id})).json();assert.equal((await f.call('prepare',{contractId:id,revision})).status,201);f.data.nexoraCommercialLicenses.state='suspended';f.data.nexoraCommercialLicenses.version=2;const p=await f.call('sync-preview',{contractId:id});assert.equal(p.status,200);const next=await p.json();assert.equal(next.licenseState,'suspended');assert.equal((await f.call('sync',{contractId:id,revision})).status,409);const s=await f.call('sync',{contractId:id,revision:next.revision});assert.equal(s.status,200);assert.equal((await s.json()).state,'synchronized');assert.equal(f.calls(),1);});
+
+test('SIAC previews isolated clinics through HTTP and never invokes the LotiGest executor',async()=>{
+ const plans=[];
+ for(const slug of ['qa-clinica-alba','qa-clinica-luna']){
+  const contractId='SIAC__'+slug;
+  const data=JSON.parse(JSON.stringify(records).replaceAll('LOTIGEST','SIAC').replaceAll('qa-demo',slug));
+  const saved=new Map();
+  const worker=createProvisionWorker({
+   verify:async()=>({uid:'admin',project}),now:()=>new Date('2026-11-28T12:00:00Z'),
+   fetcher:async url=>{const col=new URL(url).pathname.split('/').at(-2);return Response.json({name:'projects/'+project+'/databases/(default)/documents/'+col+'/'+contractId,fields:encode(data[col]).mapValue.fields});},
+   journal:{async saveSiacPreview({revision,plan}){saved.set(revision,plan);}}
+  });
+  const call=action=>worker.fetch(new Request('https://qa.example/api/provision/'+action,{method:'POST',headers:{origin:'https://qa.example','content-type':'application/json'},body:JSON.stringify({contractId})}),env);
+  const first=await call('preview');assert.equal(first.status,200);
+  const preview=await first.json();assert.equal(preview.activationPerformed,false);
+  assert.deepEqual(await (await call('preview')).json(),preview);assert.equal(saved.size,1);
+  for(const action of ['prepare','sync','sync-preview'])assert.equal((await call(action)).status,409);
+  data.nexoraCommercialLicenses.state='suspended';assert.equal((await call('preview')).status,409);
+  plans.push(preview.plan);
+ }
+ for(const field of ['workerName','databaseName','bucketName','url'])assert.notEqual(plans[0][field],plans[1][field]);
+});

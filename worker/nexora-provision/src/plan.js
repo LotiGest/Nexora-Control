@@ -15,3 +15,17 @@ export function installationPlan(input){
   'Registrar identificador D1, URL y contrato en Nexora Control'
  ]});
 }
+
+export function siacPreview(input) {
+ const slug = input.slug;
+ if (input.product !== 'SIAC' || !/^qa-[a-z0-9](?:[a-z0-9-]{1,49}[a-z0-9])$/.test(slug)) {
+  throw Error('Identificador de clínica QA inválido.');
+ }
+ const workerName = 'siac-' + slug;
+ return {
+  product: 'SIAC', environment: 'qa', installationId: slug, workerName,
+  databaseName: workerName, bucketName: workerName,
+  url: 'https://' + workerName + '.nexorasystems.workers.dev',
+  modules: input.modules, release: '2c5db504605e24ebc0409c0bffb6a447a6de1238'
+ };
+}
