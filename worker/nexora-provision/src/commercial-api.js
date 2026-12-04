@@ -55,13 +55,15 @@ export async function prepareCommercialPlan(id,records,today,{sync=false}={}){
 export function createProvisionWorker({verify=verifyFirebaseAdmin,fetcher=fetch,now=()=>new Date(),infrastructure=null,journal=null,prepare=prepareQaD1}={}){
  return {async fetch(request,env={}){
   const path=new URL(request.url).pathname;
-  if(request.method!=='POST'||!['/api/provision/preview','/api/provision/prepare','/api/provision/sync-preview','/api/provision/sync'].includes(path))return json(404,{error:'not_found'});
+  if(request.method!=='POST'||!['/api/provision/preview','/api/provision/prepare','/api/provision/sync-preview','/api/provision/sync','/api/provision/siac-invite'].includes(path))return json(404,{error:'not_found'});
   if(request.headers.get('origin')!==new URL(request.url).origin)return json(403,{error:'forbidden_origin'});
   let project,admin;try{project=firebaseProject(env,true);admin=await verify(request.headers.get('authorization'),env);if(admin.project!==project)throw new AuthFailure(403,'Proyecto incorrecto.');}catch(e){return json(e instanceof AuthFailure?e.status:503,{error:'authorization_failed'});}
   let raw;try{raw=await readJsonLimited(request,2048);if(!raw||typeof raw!=='object'||Array.isArray(raw)||typeof raw.contractId!=='string'||!key.test(raw.contractId)||Object.keys(raw).some(k=>!['contractId','revision'].includes(k)))throw Error();}catch{return json(400,{error:'invalid_request'});}
   const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Tegucigalpa',year:'numeric',month:'2-digit',day:'2-digit'}).format(now());
   const sync=path.endsWith('/sync')||path.endsWith('/sync-preview');
-  if(raw.contractId.startsWith('SIAC__') && path!=='/api/provision/preview')return json(409,{error:'siac_executor_unavailable',activationPerformed:false});
+  const invite=path==='/api/provision/siac-invite';
+  if(invite&&!raw.contractId.startsWith('SIAC__'))return json(400,{error:'siac_contract_required'});
+  if(!invite&&raw.contractId.startsWith('SIAC__') && path!=='/api/provision/preview')return json(409,{error:'siac_executor_unavailable',activationPerformed:false});
   let data;try{data=await prepareCommercialPlan(raw.contractId,await fetchCommercialRecords({project,id:raw.contractId,authorization:request.headers.get('authorization'),fetcher}),today,{sync});}catch{return json(409,{error:'commercial_records_not_verified'});}
   if(data.plan.product==='SIAC'){
    try{
@@ -71,6 +73,15 @@ export function createProvisionWorker({verify=verifyFirebaseAdmin,fetcher=fetch,
   }
   if(path.endsWith('/preview')||path.endsWith('/sync-preview'))return json(200,{state:'preview',plan:data.plan,licenseState:data.entitlement.state,revision:data.revision,contractVersion:data.contractVersion,licenseVersion:data.licenseVersion,activationPerformed:false});
   if(raw.revision!==data.revision)return json(409,{error:'commercial_revision_changed'});
+  if(invite){
+   const issuer=env['SIAC_ISSUER_'+data.plan.installationId.replaceAll('-','_').toUpperCase()];
+   if(typeof issuer?.issueInitialAdministrator!=='function')return json(503,{error:'siac_issuer_not_configured'});
+   try{
+    const issued=await issuer.issueInitialAdministrator({plan:data.plan,entitlement:data.entitlement,username:data.company.adminUsername,name:data.company.adminName});
+    if(!/^[a-f0-9]{64}$/.test(issued?.token)||!Number.isSafeInteger(issued.expires))throw Error();
+    return json(201,{token:issued.token,expires:issued.expires,claimUrl:data.plan.url+'/acceso-inicial'});
+   }catch{return json(409,{error:'siac_invite_unavailable'});}
+  }
   let infra;try{if(env.NEXORA_QA_PROVISION!=='enabled')throw Error();infra=infrastructure??createCloudflareQaInfrastructure(env);}catch{return json(503,{error:'provision_adapter_not_configured'});}
   if(sync){try{const ledger=journal??provisionJournal(env.NEXORA_PROVISION_JOURNAL);const row=await ledger.get(raw.contractId);const result=await infra.adapter.syncEntitlement(row,data.entitlement);return json(200,{state:result,licenseVersion:data.licenseVersion,licenseState:data.entitlement.state,activationPerformed:false});}catch{return json(409,{error:'license_sync_review_required'});}}
   let ledger,claim;try{ledger=journal??provisionJournal(env.NEXORA_PROVISION_JOURNAL);claim=await ledger.claim({contractId:raw.contractId,revision:data.revision,uid:admin.uid});}catch{return json(503,{error:'provision_journal_unavailable'});}

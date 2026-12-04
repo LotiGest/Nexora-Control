@@ -1,4 +1,5 @@
 import {collection,doc,onSnapshot,runTransaction,serverTimestamp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
+import {siacInviteControls} from './commercial-siac-invite.js';
 import {PRODUCTS,nextVersion} from './commercial-core.js';
 import {newCompanyKey,normalizeCompany,companyId,readiness,matchesProfile} from './commercial-company-core.js';
 import {normalizeLink,linkDraftPlan} from './commercial-installation-core.js';
@@ -35,20 +36,23 @@ export function mountCompanies({auth,db}){
  function edit(c){version=c.version;f('legacy').disabled=true;f('product').value=c.product;f('product').disabled=true;f('clientKey').value=c.clientKey;for(const [k] of [...info,...counts])f(k).value=c[k]??'';productFields();status.textContent='Editando ficha v'+version;form.scrollIntoView({block:'nearest'});}
  function previewClinic(id){
   const section=n('div'),button=n('button','Validar vista previa SIAC'),result=n('p');
+  const invitation=siacInviteControls(id,auth);
   button.type='button';
   button.addEventListener('click',async()=>{
    button.disabled=true;
+   invitation.reset();
    try{
     const token=await auth.currentUser.getIdToken();
     const response=await fetch('/api/provision/preview',{method:'POST',redirect:'error',headers:{'content-type':'application/json',authorization:'Bearer '+token},body:JSON.stringify({contractId:id})});
     if(!response.ok)throw Error();
-    const {plan,state}=await response.json();
+    const {plan,state,revision}=await response.json();
     if(state!=='preview'||plan.product!=='SIAC'||'SIAC__'+plan.installationId!==id)throw Error();
+    invitation.enable(revision,plan.url);
     result.textContent=['Recursos previstos, pendientes de creación','Worker '+plan.workerName,'D1 '+plan.databaseName,'R2 '+plan.bucketName,plan.url].join(' · ');
    }catch{result.textContent='No se pudo validar la vista previa. Revisá la ficha, el contrato, la licencia vigente y la conexión al servidor QA.';}
    finally{button.disabled=false;}
   });
-  section.append(button,result);
+  section.append(button,result,invitation.section);
   return section;
  }
  function linkEditor(id,c){

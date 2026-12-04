@@ -1,7 +1,7 @@
 // Mount on the clinic's QA Worker with its own DB binding and installation ID.
 import {redeem} from './initial-access.js';
 const path='/acceso-inicial';
-const headers={'cache-control':'no-store','referrer-policy':'no-referrer','x-content-type-options':'nosniff','content-security-policy':"default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"};
+const headers={'cache-control':'no-store','referrer-policy':'same-origin','x-content-type-options':'nosniff','content-security-policy':"default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"};
 const page='<!doctype html><html lang="es"><meta charset="utf-8"><title>Primer acceso SIAC</title><h1>Activar administrador SIAC</h1><form method="post" action="/acceso-inicial"><label>Invitación <input name="token" type="password" required maxlength="64" autocomplete="off"></label><label>Elegí tu contraseña <input name="password" type="password" required minlength="12" maxlength="128" autocomplete="new-password"></label><button>Activar mi usuario</button></form></html>';
 export default {async fetch(request,env){
  const url=new URL(request.url);
