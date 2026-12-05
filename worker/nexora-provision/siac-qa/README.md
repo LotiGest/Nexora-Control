@@ -18,3 +18,18 @@ Si Chromium está instalado fuera de Playwright, indicá su ejecutable con la va
 Para compilar los entrypoints QA con esbuild desde la raíz:
 
     npx esbuild worker/nexora-provision/siac-qa/service.js worker/nexora-provision/src/commercial-api.js --bundle --format=esm --platform=node --external:cloudflare:workers --outdir=/tmp/nexora-siac-build
+
+### Enlace privado con el runtime local de Workers
+
+Con Wrangler 4 y Node instalados, ejecutá `node --test tools/qa/siac-invite-workers.cjs`.
+Si Wrangler está instalado en un workspace distinto, indicá la ruta absoluta de su
+módulo con `NEXORA_QA_WRANGLER` (por ejemplo la que devuelve
+`node -p "require.resolve('wrangler')"` desde ese workspace).
+
+El simulador levanta un consumidor de prueba y dos Workers de clínicas. Usa el
+entrypoint RPC real, D1/R2 locales separados y la ruta real de canje; comprueba que no
+se emite con el marcador en otro bucket, que una licencia de versión incorrecta o
+una instalación distinta no autorizan la emisión, y que un código válido se consume
+una sola vez aun bajo solicitudes simultáneas. No lee Firebase, no crea recursos
+en Cloudflare, no prueba la autenticación del panel y no demuestra que el enlace
+entre cuentas funcione en nube.
