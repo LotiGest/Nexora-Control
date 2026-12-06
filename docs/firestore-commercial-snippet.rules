@@ -320,3 +320,29 @@ match /nexoraCommercialLicenses/{id} {
   allow update,delete: if false;
  }
 }
+
+// Structured incident intake. A clinic reporter is scoped by a server-issued claim.
+match /nexoraClinicSupport/{clinic}/incidents/{incident} {
+ function reporter() {
+  return request.auth != null && request.auth.token.get('nexoraSupportClinic','') == clinic;
+ }
+ function validClinic() {
+  return clinic.matches('^SIAC__qa-[a-z0-9-]{1,55}$')
+   && get(/databases/$(database)/documents/nexoraCompanyProfiles/$(clinic)).data.product == 'SIAC';
+ }
+ allow read: if nexoraLicenseAdmin() || reporter();
+ allow create: if (nexoraLicenseAdmin() || reporter()) && validClinic()
+  && incident.matches('^[a-zA-Z0-9]{20}$')
+  && request.resource.data.keys().hasOnly(['category','release','state','openedAt','openedBy'])
+  && request.resource.data.category in ['ACCESS','SYNC','PRINT','UNAVAILABLE']
+  && request.resource.data.release.matches('^[0-9]{1,3}[.][0-9]{1,3}[.][0-9]{1,3}$')
+  && request.resource.data.state == 'open' && request.resource.data.openedAt == request.time
+  && request.resource.data.openedBy == request.auth.uid;
+ allow update: if nexoraLicenseAdmin() && (
+  (resource.data.state == 'open' && request.resource.data.state == 'review'
+   && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state','reviewedAt','reviewedBy'])
+   && request.resource.data.reviewedBy == request.auth.uid && request.resource.data.reviewedAt == request.time)
+  || (resource.data.state == 'review' && request.resource.data.state == 'resolved'
+   && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state','resolvedAt','resolvedBy'])
+   && request.resource.data.resolvedBy == request.auth.uid && request.resource.data.resolvedAt == request.time));
+}

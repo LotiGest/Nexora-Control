@@ -163,12 +163,20 @@ test('el handler comercial autentica, registra la vista previa y usa el RPC priv
   installation('a'),installation('b')
  ]});
  try{
-  const commercial=await mf.getWorker('commercial-fixture');
   const journal=await mf.getD1Database('NEXORA_PROVISION_JOURNAL','commercial-fixture');
   await journal.prepare(readFileSync(resolve(moduleRoot,'migrations/0004_siac_previews_qa.sql'),'utf8')).run();
   const origin='http://localhost:18080';
-  const call=(path,data,proof=token())=>commercial.fetch(origin+'/api/provision/'+path,{method:'POST',
-   headers:{origin,authorization:'Bearer '+proof,'content-type':'application/json'},body:JSON.stringify(data)});
+  const local=await mf.ready;
+  // Preserve the original HTTP status even for a rejected bearer token.
+  const call=(path,data,proof=token())=>new Promise((resolve,reject)=>{
+   const req=require('node:http').request(new URL('/api/provision/'+path,local),{
+    method:'POST',headers:{host:new URL(origin).host,origin,authorization:'Bearer '+proof,'content-type':'application/json'}
+   },res=>{
+    const chunks=[];res.on('data',chunk=>chunks.push(chunk));res.on('error',reject);
+    res.on('end',()=>resolve(new Response(Buffer.concat(chunks),{status:res.statusCode,headers:res.headers})));
+   });
+   req.on('error',reject);req.end(JSON.stringify(data));
+  });
   const infos=[];
   for(const [key,contractId] of [['a',id],['b',other]]){
    const preview=await call('preview',{contractId});

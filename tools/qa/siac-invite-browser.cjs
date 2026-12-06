@@ -53,7 +53,7 @@ async function main(){
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined});
  try{
   const context=await browser.newContext();
-  const firebase=`export const collection=(_,k)=>k,doc=()=>{},runTransaction=()=>{},serverTimestamp=()=>0;
+  const firebase=`export const collection=(_,k)=>k,doc=()=>{},getDocsFromServer=()=>{},limit=()=>{},orderBy=()=>{},query=()=>{},setDoc=()=>{},updateDoc=()=>{},runTransaction=()=>{},serverTimestamp=()=>0;
   export function onSnapshot(col,o,cb){queueMicrotask(()=>cb({metadata:{fromCache:false},docs:col==='nexoraCompanyProfiles'?[{id:${JSON.stringify(id)},data:()=>${'('+JSON.stringify(records.nexoraCompanyProfiles)+')'}}]:[]}));return ()=>{}}`;
   const html='<meta charset="utf-8"><div id="commercial-companies"></div><script type="module">import {mountCompanies} from "./commercial-companies.js";mountCompanies({db:{},auth:{currentUser:{getIdToken:async()=>"qa-admin"}}}).start()</script>';
   await context.route('**/*',async route=>{
