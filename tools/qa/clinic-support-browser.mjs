@@ -31,6 +31,7 @@ try{
  server.listen(0,'127.0.0.1');await once(server,'listening');
  browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined});
  const page=await browser.newPage();await page.goto('http://127.0.0.1:'+server.address().port);
+ let prior;
  for(const name of ['Clínica Alba ficticia','Clínica Brisa ficticia']){
   await page.getByRole('button',{name:'Nueva clínica ficticia SIAC (QA)',exact:true}).click();
   await page.getByLabel('Nombre comercial').fill(name);
@@ -39,6 +40,24 @@ try{
   const card=page.locator('#company-directory > article').filter({hasText:name});
   await card.getByText('Soporte de la clínica',{exact:true}).click();
   await card.getByText('Sin incidentes registrados.').waitFor();
+  if(process.env.SIAC_SUPPORT_INTEGRATION==='1'){
+   const {exerciseInstallation}=await import('./siac-support-fixture.mjs');
+   const owner=(await card.getByText(/^ID: qa-/).textContent()).slice(4);
+   const result=await exerciseInstallation(owner,prior?.identity);
+   if(prior)assert.notEqual(prior.code,result.code);
+   prior=result;
+   await card.getByRole('button',{name:'Actualizar incidencias'}).click();
+   const failure=card.locator('article').filter({hasText:'Servicio no disponible'});
+   await failure.getByText('Servicio no disponible · v'+result.release).waitFor();
+   await failure.getByRole('button',{name:'Tomar en revisión'}).click();
+   await failure.getByRole('button',{name:'Resolver incidente'}).click();
+   await failure.getByText(/^[a-f0-9]{32} · Resuelto$/).waitFor();
+   await failure.getByText('siac:'+owner,{exact:false}).waitFor();
+   assert.equal(await failure.getByText(/· qa-admin-a$/).count(),2);
+   assert.equal(await card.locator('article').count(),2);
+   await card.getByText(result.code+' · Abierto').waitFor();
+   continue;
+  }
   await card.getByLabel('Versión instalada').fill('2.4.1');
   await card.getByRole('button',{name:'Registrar incidente'}).click();
   await card.getByRole('button',{name:'Tomar en revisión'}).click();

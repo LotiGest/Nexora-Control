@@ -330,7 +330,20 @@ match /nexoraClinicSupport/{clinic}/incidents/{incident} {
   return clinic.matches('^SIAC__qa-[a-z0-9-]{1,55}$')
    && get(/databases/$(database)/documents/nexoraCompanyProfiles/$(clinic)).data.product == 'SIAC';
  }
+ function installation() {
+  return request.auth != null && request.auth.token.get('siacInstallationClinic','') == clinic
+   && clinic == 'SIAC__' + request.auth.token.get('siacInstallationId','')
+   && request.auth.uid == 'siac:' + request.auth.token.get('siacInstallationId','');
+ }
  allow read: if nexoraLicenseAdmin() || reporter();
+ allow get: if installation() && resource.data.openedBy == request.auth.uid;
+ allow create: if installation() && validClinic() && incident.matches('^[a-f0-9]{32}$')
+  && request.resource.data.keys().hasOnly(['category','release','state','openedAt','openedBy'])
+  && request.resource.data.category in ['ACCESS','SYNC','PRINT','UNAVAILABLE']
+  && request.resource.data.release.matches('^[a-f0-9]{40}$')
+  && request.resource.data.release == request.auth.token.siacRelease
+  && request.resource.data.state == 'open' && request.resource.data.openedAt == request.time
+  && request.resource.data.openedBy == request.auth.uid;
  allow create: if (nexoraLicenseAdmin() || reporter()) && validClinic()
   && incident.matches('^[a-zA-Z0-9]{20}$')
   && request.resource.data.keys().hasOnly(['category','release','state','openedAt','openedBy'])
