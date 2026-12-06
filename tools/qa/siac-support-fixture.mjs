@@ -32,14 +32,7 @@ export async function exerciseInstallation(owner,otherIdentity){
   assert.deepEqual(one,two);
   await assert.rejects(reportIncident(env,{...report,category:'PRINT'}),/retry_conflict/);
   const boundary=Date.UTC(2026,11,6,10,15);
-  const burst=await Promise.all(Array.from({length:12},(_,i)=>reportFailure(env,'PRINT',boundary-12+i)));
-  assert.equal(new Set(burst.map(item=>item.code)).size,1);
-  const next=await reportFailure(env,'PRINT',boundary);
-  assert.notEqual(next.code,burst[0].code);
-  // A delayed retry of the last event in the old period still selects the old incident.
-  assert.deepEqual(await reportFailure(env,'PRINT',boundary-1),burst[0]);
-  const access=await reportFailure(env,'ACCESS',boundary);
-  assert.notEqual(access.code,next.code);
+  const {burst,next,access}=await measureFirestoreBurst(env,boundary);
   // Missing invitation schema deliberately makes the existing QA product return 503.
   const pending=[];
   const response=await product.fetch(new Request(origin+'/acceso-inicial',{method:'POST',headers:{origin},
@@ -49,4 +42,45 @@ export async function exerciseInstallation(owner,otherIdentity){
   await Promise.all(pending);
   return {identity,release,code:one.code,printCodes:[burst[0].code,next.code],accessCode:access.code};
  }finally{await mf.dispose();}
+}
+
+// Count only loopback Firestore traffic. Holding the first response briefly makes
+// the overlap reproducible without changing either the rules or the stored data.
+async function measureFirestoreBurst(env,boundary){
+ const original=globalThis.fetch;
+ let writes=0,reads=0,loseReply=false;
+ globalThis.fetch=async(url,options)=>{
+  if(typeof url!=='string'||!url.startsWith('http://127.0.0.1:8080/v1/'))return original(url,options);
+  if(options.method==='POST')writes++;else reads++;
+  const response=await original(url,options);
+  await new Promise(resolve=>setTimeout(resolve,150));
+  if(loseReply&&response.ok){loseReply=false;throw Error('simulated_lost_reply');}
+  return response;
+ };
+ try{
+  const burst=await Promise.all(Array.from({length:12},(_,i)=>reportFailure(env,'PRINT',boundary-12+i)));
+  assert.equal(new Set(burst.map(item=>item.code)).size,1);
+  assert.deepEqual([writes,reads],[1,0]);
+
+  // Independent module instances each have an empty in-flight index.
+  writes=reads=0;
+  const isolated=await Promise.all(Array.from({length:12},(_,i)=>import('../../worker/siac-support/reporter.js?instance='+i)));
+  const distinct=await Promise.all(isolated.map(instance=>instance.reportFailure(env,'ACCESS',boundary)));
+  assert.deepEqual([writes,reads],[12,11]);
+  assert.equal(new Set(distinct.map(item=>item.code)).size,1);
+  const access=distinct[0];
+
+  writes=reads=0;
+  loseReply=true;
+  const failed=await Promise.allSettled(Array.from({length:6},()=>reportFailure(env,'PRINT',boundary)));
+  assert.ok(failed.every(result=>result.status==='rejected'&&result.reason.message==='simulated_lost_reply'));
+  assert.deepEqual([writes,reads],[1,0]);
+  const next=await reportFailure(env,'PRINT',boundary);
+  assert.deepEqual([writes,reads],[2,1]);
+  assert.notEqual(next.code,burst[0].code);
+  assert.notEqual(access.code,next.code);
+  assert.deepEqual(await reportFailure(env,'PRINT',boundary-1),burst[0]);
+  console.log('12 avisos simultáneos: 1 escritura en instancia compartida; 12 escrituras y 11 lecturas en instancias independientes. Reintento tras respuesta perdida: 1 escritura y 1 lectura.');
+  return {burst,next,access};
+ }finally{globalThis.fetch=original;}
 }

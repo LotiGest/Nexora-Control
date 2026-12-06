@@ -12,14 +12,18 @@ export async function reportIncident(env,report){
 
 // The event time is captured by the product server before either delivery attempt.
 // Keeping the verified release separate lets support distinguish regressions after an update.
+// A binding has its own authority. Weak keys keep its credentials out of the index.
+const flightsByIdentity=new WeakMap();
+const maxFlights=64;
+let flightCount=0;
 const windowMs=15*60*1000;
 export async function reportFailure(env,category,occurredAt=Date.now()){
  if(!categories.has(category)||!Number.isSafeInteger(occurredAt)||occurredAt<0)throw Error('invalid_report');
  const window=Math.floor(occurredAt/windowMs);
- return deliver(env,category,release=>'window/'+window+'/'+category+'/'+release);
+ return deliver(env,category,release=>'window/'+window+'/'+category+'/'+release,true);
 }
 
-async function deliver(env,category,keyForRelease){
+async function deliver(env,category,keyForRelease,group=false){
  const owner=env.SIAC_INSTALLATION_ID;
  if(env.NEXORA_ENVIRONMENT!=='qa'||!/^qa-[a-z0-9-]{1,55}$/.test(owner))throw Error('invalid_installation');
  const row=await env.DB.prepare('SELECT owner,release_sha,marker FROM siac_qa_deployment WHERE singleton=1').first();
@@ -30,9 +34,28 @@ async function deliver(env,category,keyForRelease){
  const code=Array.from(new Uint8Array(hash).slice(0,16),n=>n.toString(16).padStart(2,'0')).join('');
  const name=root+'/nexoraClinicSupport/'+clinic+'/incidents/'+code;
  const uid='siac:'+owner;
- const headers={authorization:'Bearer '+await env.SUPPORT_IDENTITY.getIdToken(),'content-type':'application/json'};
+ const identity=env.SUPPORT_IDENTITY;
+ const send=()=>writeIncident(identity,name,uid,code,category,row.release_sha);
+ if(!group)return send();
+ let flights=flightsByIdentity.get(identity);
+ const existing=flights?.get(code);
+ if(existing)return existing;
+ if(flightCount>=maxFlights)return send();
+ if(!flights){flights=new Map();flightsByIdentity.set(identity,flights);}
+ flightCount++;
+ const pending=send().finally(()=>{
+  flights.delete(code);
+  flightCount--;
+  if(!flights.size)flightsByIdentity.delete(identity);
+ });
+ flights.set(code,pending);
+ return pending;
+}
+
+async function writeIncident(identity,name,uid,code,category,release){
+ const headers={authorization:'Bearer '+await identity.getIdToken(),'content-type':'application/json'};
  const fields={};
- for(const [key,value] of Object.entries({state:'open',category,release:row.release_sha,openedBy:uid}))fields[key]={stringValue:value};
+ for(const [key,value] of Object.entries({state:'open',category,release,openedBy:uid}))fields[key]={stringValue:value};
  const response=await fetch(emulator+root+':commit',{method:'POST',redirect:'error',headers,body:JSON.stringify({writes:[{
   update:{name,fields},currentDocument:{exists:false},updateTransforms:[{fieldPath:'openedAt',setToServerValue:'REQUEST_TIME'}]
  }]})});
@@ -42,7 +65,7 @@ async function deliver(env,category,keyForRelease){
  const previous=await fetch(emulator+name,{headers,redirect:'error'});
  if(previous.ok){
   const data=(await previous.json()).fields;
-  if(data.openedBy.stringValue===uid&&data.release.stringValue===row.release_sha&&data.category.stringValue===category)return {code};
+  if(data.openedBy.stringValue===uid&&data.release.stringValue===release&&data.category.stringValue===category)return {code};
   throw Error('retry_conflict');
  }
  throw Error('report_rejected');
