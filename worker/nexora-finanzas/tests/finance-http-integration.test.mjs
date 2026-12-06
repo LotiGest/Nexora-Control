@@ -7,10 +7,10 @@ import {AuthFailure} from '../../nexora-licencias/src/auth.js';
 import {normalizeCompany} from '../../../commercial-company-core.js';
 import {normalizeContract} from '../../../commercial-core.js';
 import {trialDates,defaultBillingDates} from '../../../commercial-trials-core.js';
-import {snapshotCalendar} from '../../../commercial-billing-core.js';
+import {buildCalendar,snapshotCalendar} from '../../../commercial-billing-core.js';
 import {reconcileLedger} from '../../../finance-core.js';
 import {buildReceiptPdf} from '../../../finance-receipt.js';
-import {licenseChange} from '../../../commercial-entitlement-core.js';
+import {commercialLicenseStatus,licenseChange} from '../../../commercial-entitlement-core.js';
 import {createRenewal,renewalPreview} from '../../../commercial-renewal-core.js';
 import {evaluateAcceptance} from '../../../release-readiness.js';
 
@@ -81,5 +81,41 @@ test('integración local de venta ficticia, prueba, abonos, recibo, cierre y ren
  const license=licenseChange({contract,calendar,action:'issue',input:{startsOn:'2026-11-28',expiresOn:'2026-12-28',graceDays:7,reason:'QA'},today:'2026-11-28'});assert.equal(license.contractId,id);
  const proposal=createRenewal(contract,calendar,{effectiveOn:'2026-12-29',reason:'QA renovación'},'2026-11-28');assert.equal(renewalPreview(contract,calendar,proposal,'2026-11-28').mode,'projection-only');
  assert.equal(evaluateAcceptance({candidateSha:'a'.repeat(40),evidence:[{id:'finance',candidateSha:'a'.repeat(40),environment:'qa',scope:'simulation',result:'pass'}]}).state,'blocked');
+ }finally{db.close();}
+});
+
+test('dos clínicas SIAC: el calendario y los abonos no conceden acceso ni cambian la vigencia',async()=>{
+ const {db,adapter}=qaDb();try{
+ const day='2026-11-28';
+ const fixture=(key,cadence,feeCents)=>{const c=normalizeCompany({product:'SIAC',clientKey:key,name:'Clínica ficticia '+key,ownerName:'QA',address:'QA',email:'qa@example.invalid',adminName:'QA',adminUsername:'admin-qa'});
+  const line={product:c.product,code:'base',name:'Plan de prueba',kind:'plan',catalogVersion:1,initialCents:100000,feeCents,cadence,cycles:0};
+  const contract={...normalizeContract({product:c.product,clientKey:c.clientKey,name:c.name,reference:'QA '+key,status:'agreed',lines:[line]}),version:1};
+  return {contract,calendar:snapshotCalendar(contract,{initialDue:'2026-11-20',firstDue:'2026-11-30'})};
+ };
+ const single=fixture('qa-alba','once',0),monthly=fixture('qa-brisa','monthly',25000);
+ const calendars=new Map([single,monthly].map(x=>[x.calendar.contractId,x.calendar]));
+ const encode=v=>typeof v==='string'?{stringValue:v}:typeof v==='number'?{integerValue:String(v)}:Array.isArray(v)?{arrayValue:{values:v.map(encode)}}:{mapValue:{fields:Object.fromEntries(Object.entries(v).map(([k,x])=>[k,encode(x)]))}};
+ const local=createFinanceWorker({now:()=>new Date(day+'T12:00:00Z'),verify:async()=>({uid:'qa-admin-a',project:'nexora-control-qa-test'}),fetcher:async url=>{const u=new URL(url);assert.equal(u.hostname,'firestore.googleapis.com');const cal=calendars.get(decodeURIComponent(u.pathname.split('/').at(-1)));return cal?Response.json(encode(cal).mapValue):new Response(null,{status:404});}});
+ const env={NEXORA_FINANCE_DB:adapter,NEXORA_ENVIRONMENT:'qa',NEXORA_FIREBASE_PROJECT_ID:'nexora-control-qa-test',NEXORA_ADMIN_UIDS:'qa-admin-a'};
+ const call=(path,body)=>local.fetch(new Request('https://qa.example.test/api/finance/'+path,{method:body?'POST':'GET',headers:{authorization:'Bearer qa','content-type':'application/json'},body:body?JSON.stringify(body):undefined}),env);
+ const payments=(fixture,amountCents,chargeId='base__0')=>({operationId:crypto.randomUUID(),contractId:fixture.calendar.contractId,chargeId,amountCents,date:day,reference:'Ficticio'});
+ assert.deepEqual(buildCalendar(single.calendar,'2026-11-01','2027-02-28').map(x=>x.due),['2026-11-20']);
+ assert.deepEqual(buildCalendar(monthly.calendar,'2026-11-01','2027-02-28').map(x=>x.due),['2026-11-20','2026-11-30','2026-12-30','2027-01-30','2027-02-28']);
+ const report=async()=>{const r=await call('report?from=2026-11-01&to=2027-02-28');assert.equal(r.status,200);const rows=await r.json();return reconcileLedger(calendars,rows.charges,'2026-11-01','2027-02-28',day).charges;};
+ const balance=async f=>(await report()).find(x=>x.contractId===f.calendar.contractId&&x.id==='base__0').balanceCents;
+ const payment=payments(single,60000);
+ assert.equal((await call('payment',payment)).status,201);
+ assert.equal((await call('payment',payment)).status,200);
+ assert.equal(await balance(single),40000);assert.equal(await balance(monthly),100000);
+ assert.equal((await call('payment',payments(single,40001))).status,400);
+ assert.equal((await call('payment',payments(single,40000))).status,201);
+ assert.equal(await balance(single),0);assert.equal(await balance(monthly),100000);
+ assert.equal((await call('payment',payments(single,500,'base__1'))).status,400);
+ assert.equal(commercialLicenseStatus(undefined,day),'unissued');
+ const input={startsOn:day,expiresOn:'2026-12-28',graceDays:0,reason:'Registro independiente QA'};
+ assert.throws(()=>licenseChange({contract:single.contract,calendar:monthly.calendar,action:'issue',input,today:day}));
+ assert.throws(()=>licenseChange({...single,action:'issue',input:{...input,expiresOn:''},today:day}));
+ assert.equal(commercialLicenseStatus(licenseChange({...single,action:'issue',input,today:day}),'2026-12-29'),'expired');
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM payments').get().n,2);
  }finally{db.close();}
 });
