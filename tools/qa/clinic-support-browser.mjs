@@ -44,7 +44,7 @@ try{
    const {exerciseInstallation}=await import('./siac-support-fixture.mjs');
    const owner=(await card.getByText(/^ID: qa-/).textContent()).slice(4);
    const result=await exerciseInstallation(owner,prior?.identity);
-   if(prior)assert.notEqual(prior.code,result.code);
+   if(prior){assert.notEqual(prior.code,result.code);assert.notEqual(prior.printCodes[0],result.printCodes[0]);}
    prior=result;
    await card.getByRole('button',{name:'Actualizar incidencias'}).click();
    const failure=card.locator('article').filter({hasText:'Servicio no disponible'});
@@ -54,7 +54,12 @@ try{
    await failure.getByText(/^[a-f0-9]{32} · Resuelto$/).waitFor();
    await failure.getByText('siac:'+owner,{exact:false}).waitFor();
    assert.equal(await failure.getByText(/· qa-admin-a$/).count(),2);
-   assert.equal(await card.locator('article').count(),2);
+   assert.equal(await card.locator('article').count(),5);
+   for(const code of result.printCodes){
+    const printed=card.locator('article').filter({hasText:code});
+    await printed.getByText('Impresión · v'+result.release).waitFor();
+   }
+   await card.locator('article').filter({hasText:result.accessCode}).getByText('Acceso · v'+result.release).waitFor();
    await card.getByText(result.code+' · Abierto').waitFor();
    continue;
   }

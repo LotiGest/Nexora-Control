@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {createMockUserToken} from '@firebase/util';
 import product from '../../worker/siac-support/qa-entry.js';
-import {reportIncident} from '../../worker/siac-support/reporter.js';
+import {reportFailure,reportIncident} from '../../worker/siac-support/reporter.js';
 
 const require=createRequire(import.meta.url);
 const {Miniflare}=createRequire(require.resolve('wrangler'))('miniflare');
@@ -13,7 +13,7 @@ export async function exerciseInstallation(owner,otherIdentity){
   d1Databases:{DB:'db-'+owner},r2Buckets:{BUCKET:'files-'+owner}});
  try{
   const DB=await mf.getD1Database('DB'),BUCKET=await mf.getR2Bucket('BUCKET');
-  const release=otherIdentity?'b'.repeat(40):'a'.repeat(40),marker=crypto.randomUUID().replaceAll('-','');
+  const release='a'.repeat(40),marker=crypto.randomUUID().replaceAll('-','');
   const clinic='SIAC__'+owner,origin='https://'+owner+'.example.invalid';
   const identity={getIdToken:()=>createMockUserToken({sub:'siac:'+owner,siacInstallationId:owner,siacInstallationClinic:clinic,siacRelease:release},'demo-nexora-control')};
   const env={NEXORA_ENVIRONMENT:'qa',DB,BUCKET,SIAC_INSTALLATION_ID:owner,SUPPORT_IDENTITY:identity};
@@ -31,6 +31,15 @@ export async function exerciseInstallation(owner,otherIdentity){
   const [one,two]=await Promise.all([reportIncident(env,report),reportIncident(env,report)]);
   assert.deepEqual(one,two);
   await assert.rejects(reportIncident(env,{...report,category:'PRINT'}),/retry_conflict/);
+  const boundary=Date.UTC(2026,11,6,10,15);
+  const burst=await Promise.all(Array.from({length:12},(_,i)=>reportFailure(env,'PRINT',boundary-12+i)));
+  assert.equal(new Set(burst.map(item=>item.code)).size,1);
+  const next=await reportFailure(env,'PRINT',boundary);
+  assert.notEqual(next.code,burst[0].code);
+  // A delayed retry of the last event in the old period still selects the old incident.
+  assert.deepEqual(await reportFailure(env,'PRINT',boundary-1),burst[0]);
+  const access=await reportFailure(env,'ACCESS',boundary);
+  assert.notEqual(access.code,next.code);
   // Missing invitation schema deliberately makes the existing QA product return 503.
   const pending=[];
   const response=await product.fetch(new Request(origin+'/acceso-inicial',{method:'POST',headers:{origin},
@@ -38,6 +47,6 @@ export async function exerciseInstallation(owner,otherIdentity){
   assert.equal(response.status,503);
   assert.equal(pending.length,1);
   await Promise.all(pending);
-  return {identity,release,code:one.code};
+  return {identity,release,code:one.code,printCodes:[burst[0].code,next.code],accessCode:access.code};
  }finally{await mf.dispose();}
 }
