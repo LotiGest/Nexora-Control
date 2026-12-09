@@ -1,0 +1,12 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {createCmsmControlApi} from '../cmsm-control-api/index.js';
+const origin='https://control.example.invalid',target='https://api.example.invalid',env={NEXORA_ENVIRONMENT:'production',NEXORA_CONTROL_ORIGIN:origin};
+test('cross-account dashboard gateway limits CORS, preflight, methods and routes',async()=>{let calls=0;const api=createCmsmControlApi({async fetch(){calls++;return Response.json({ok:true});}});const req=(path,method='POST',source=origin,extra={})=>new Request(target+path,{method,headers:{origin:source,...extra}});
+ const path='/api/provision/siac-existing-invite';
+ const pre=await api.fetch(req(path,'OPTIONS',origin,{'access-control-request-method':'POST','access-control-request-headers':'authorization, content-type'}),env);assert.equal(pre.status,204);assert.equal(pre.headers.get('access-control-allow-origin'),origin);
+ assert.equal((await api.fetch(req(path,'OPTIONS',origin,{'access-control-request-method':'DELETE'}),env)).status,403);
+ assert.equal((await api.fetch(req(path,'POST','https://attacker.example.invalid'),env)).status,403);
+ assert.equal((await api.fetch(req('/api/provision/prepare'),env)).status,404);
+ assert.equal((await api.fetch(req(path,'GET'),env)).status,405);
+ assert.equal(calls,0);
+ const good=await api.fetch(req(path),env);assert.equal(good.status,200);assert.equal(good.headers.get('access-control-allow-origin'),origin);assert.equal(good.headers.get('cache-control'),'no-store');assert.equal(good.headers.get('access-control-allow-credentials'),null);assert.equal(calls,1);
+});
