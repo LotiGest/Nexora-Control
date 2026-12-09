@@ -84,5 +84,6 @@ export async function verifyFirebaseAdmin(header,env={},options={}){
  if(options.requireSecondFactor===true&&
   (typeof claims.firebase.sign_in_second_factor!=='string'||!claims.firebase.sign_in_second_factor.trim()))
   throw new AuthFailure(403,'Se requiere segundo factor para emitir la invitación.');
+ if(options.maxAuthAgeSeconds!==undefined&&(!Number.isSafeInteger(options.maxAuthAgeSeconds)||options.maxAuthAgeSeconds<1||now-claims.auth_time>options.maxAuthAgeSeconds))throw new AuthFailure(403,'Vuelva a autenticar su cuenta para realizar esta operación.');
  return Object.freeze({uid:claims.sub,email:claims.email.trim().toLowerCase(),project});
 }
