@@ -1,7 +1,7 @@
 name: Nexora commercial checks
 on:
   push:
-    branches: [feature/commercial-catalog-20261127]
+    branches: [feature/commercial-catalog-20261127, feature/siac-client-onboarding-20261209]
   pull_request:
     paths:
       - 'commercial*.js'
