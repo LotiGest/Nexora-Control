@@ -11,6 +11,7 @@ import {digest} from './initial-access.js';
 import {provisionJournal} from './journal.js';
 import {createCloudflareQaInfrastructure} from './cloudflare-adapter.js';
 import {initialCompanyState} from './initial-company.js';
+import {reviewSiacOnboarding} from '../../../commercial-siac-onboarding-core.js';
 const key=/^(?:LOTIGEST|SIAC)__qa-[a-z0-9-]{3,55}$/;
 const collections=['nexoraCompanyProfiles','nexoraCommercialContracts','nexoraBillingCalendars','nexoraCommercialLicenses'];
 const version=x=>Number.isSafeInteger(x)&&x>0;
@@ -35,6 +36,31 @@ export async function fetchCommercialRecords({project,id,authorization,fetcher=f
   return Object.fromEntries(Object.entries(record.fields).map(([k,v])=>[k,decode(v)]));
  }));
 }
+// Read-only server review for existing SIAC installations; never emits access or changes bindings.
+export async function fetchExistingSiacRecords({project,id,authorization,fetcher=fetch}){
+ const root='https://firestore.googleapis.com/v1/projects/'+encodeURIComponent(project)+'/databases/(default)/documents/';
+ const read=async(collection,docId=id,optional=false)=>{
+  const res=await fetcher(root+collection+'/'+encodeURIComponent(docId),{headers:{authorization},redirect:'manual',cache:'no-store'});
+  if(optional&&res.status===404)return null;
+  if(!res.ok)throw Error('Commercial document unavailable.');
+  const record=await res.json();
+  if(record.name!=='projects/'+project+'/databases/(default)/documents/'+collection+'/'+docId||!record.fields)throw Error('Document identity mismatch.');
+  return Object.fromEntries(Object.entries(record.fields).map(([k,v])=>[k,decode(v)]));
+ };
+ const [profile,agreement,link,calendar,license,trial]=await Promise.all([read('nexoraCompanyProfiles'),read('nexoraCommercialContracts'),read('nexoraExistingInstallationRequests'),read('nexoraBillingCalendars',id,true),read('nexoraCommercialLicenses',id,true),read('nexoraCommercialTrials',id,true)]);
+ if(typeof link.databaseId!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(link.databaseId))throw Error('Invalid installation reference.');
+ const claim=await read('nexoraInstallationD1Claims',link.databaseId);
+ return {profile,agreement,link,claim,calendar,license,trial};
+}
+async function handleExistingSiacReview(request,env,{verify,fetcher,now}){
+ if(request.method!=='POST')return json(405,{error:'method_not_allowed'});
+ if(request.headers.get('origin')!==new URL(request.url).origin)return json(403,{error:'forbidden_origin'});
+ if(!['production','qa'].includes(env.NEXORA_ENVIRONMENT))return json(503,{error:'review_not_configured'});
+ let project;try{project=firebaseProject(env);const admin=await verify(request.headers.get('authorization'),env);if(admin.project!==project)throw new AuthFailure(403,'Invalid project.');}catch(e){return json(e instanceof AuthFailure?e.status:503,{error:'authorization_failed'});}
+ let raw;try{raw=await readJsonLimited(request,1024);if(!raw||typeof raw!=='object'||Array.isArray(raw)||Object.keys(raw).length!==1||typeof raw.contractId!=='string'||!/^SIAC__[a-z0-9][a-z0-9-]{2,59}$/.test(raw.contractId))throw Error();}catch{return json(400,{error:'invalid_request'});}
+ const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Tegucigalpa',year:'numeric',month:'2-digit',day:'2-digit'}).format(now());
+ try{return json(200,reviewSiacOnboarding(raw.contractId,await fetchExistingSiacRecords({project,id:raw.contractId,authorization:request.headers.get('authorization'),fetcher}),today));}catch{return json(409,{error:'commercial_review_pending',activationPerformed:false,licenseApplied:false});}
+}
 export async function prepareCommercialPlan(id,records,today,{sync=false}={}){
  if(typeof id!=='string'||!key.test(id)||!Array.isArray(records)||records.length!==4)throw Error('Se requiere un contrato ficticio QA.');
  const [raw,agreement,calendar,license]=records,c=normalizeCompany(raw),contract=normalizeContract(agreement);
@@ -55,6 +81,7 @@ export async function prepareCommercialPlan(id,records,today,{sync=false}={}){
 export function createProvisionWorker({verify=verifyFirebaseAdmin,fetcher=fetch,now=()=>new Date(),infrastructure=null,journal=null,prepare=prepareQaD1}={}){
  return {async fetch(request,env={}){
   const path=new URL(request.url).pathname;
+  if(path==='/api/provision/siac-existing-review')return handleExistingSiacReview(request,env,{verify,fetcher,now});
   if(request.method!=='POST'||!['/api/provision/preview','/api/provision/prepare','/api/provision/sync-preview','/api/provision/sync','/api/provision/siac-invite'].includes(path))return json(404,{error:'not_found'});
   if(request.headers.get('origin')!==new URL(request.url).origin)return json(403,{error:'forbidden_origin'});
   let project,admin;try{project=firebaseProject(env,true);admin=await verify(request.headers.get('authorization'),env,{requireSecondFactor:path==='/api/provision/siac-invite'});if(admin.project!==project)throw new AuthFailure(403,'Proyecto incorrecto.');}catch(e){return json(e instanceof AuthFailure?e.status:503,{error:'authorization_failed'});}
