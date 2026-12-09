@@ -1,11 +1,12 @@
 // No local persistence of activation codes, and no credentials in Firebase records.
+import {CMSM_ACTIVATION_API_ORIGIN} from './commercial-cmsm-activation-config.js';
 const el=(tag,txt)=>{const e=document.createElement(tag);if(txt!==undefined)e.textContent=txt;return e;};
 export function cmsmActivationControls(id,auth){
  const root=el('div'),review=el('button','Verificar para activar'),issue=el('button','Emitir código de activación'),msg=el('div');
  review.type=issue.type='button';issue.hidden=true;msg.setAttribute('role','status');root.append(review,issue,msg);
  let revision=null,origin=null,epoch=0;
  const clear=()=>{epoch++;revision=origin=null;issue.hidden=true;msg.replaceChildren();};
- const request=async(path,body,user)=>fetch('/api/provision/'+path,{method:'POST',redirect:'error',cache:'no-store',headers:{'Content-Type':'application/json',authorization:'Bearer '+await user.getIdToken(true)},body:JSON.stringify(body)});
+ const request=async(path,body,user)=>fetch((CMSM_ACTIVATION_API_ORIGIN||'')+'/api/provision/'+path,{credentials:'omit',method:'POST',redirect:'error',cache:'no-store',headers:{'Content-Type':'application/json',authorization:'Bearer '+await user.getIdToken(true)},body:JSON.stringify(body)});
  review.onclick=async()=>{clear();const user=auth.currentUser,attempt=epoch;if(!user)return;review.disabled=true;try{
   const r=await request('siac-existing-review',{contractId:id},user),j=await r.json();
   if(!root.isConnected||epoch!==attempt||user!==auth.currentUser)return;
