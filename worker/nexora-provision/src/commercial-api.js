@@ -12,7 +12,7 @@ import {provisionJournal} from './journal.js';
 import {createCloudflareQaInfrastructure} from './cloudflare-adapter.js';
 import {initialCompanyState} from './initial-company.js';
 import {reviewSiacOnboarding} from '../../../commercial-siac-onboarding-core.js';
-import {handleCmsmInvite} from './cmsm-invite-gateway.js';
+import {handleCmsmInvite,reviewRevision} from './cmsm-invite-gateway.js';
 const key=/^(?:LOTIGEST|SIAC)__qa-[a-z0-9-]{3,55}$/;
 const collections=['nexoraCompanyProfiles','nexoraCommercialContracts','nexoraBillingCalendars','nexoraCommercialLicenses'];
 const version=x=>Number.isSafeInteger(x)&&x>0;
@@ -60,7 +60,7 @@ async function handleExistingSiacReview(request,env,{verify,fetcher,now}){
  let project;try{project=firebaseProject(env);const admin=await verify(request.headers.get('authorization'),env);if(admin.project!==project)throw new AuthFailure(403,'Invalid project.');}catch(e){return json(e instanceof AuthFailure?e.status:503,{error:'authorization_failed'});}
  let raw;try{raw=await readJsonLimited(request,1024);if(!raw||typeof raw!=='object'||Array.isArray(raw)||Object.keys(raw).length!==1||typeof raw.contractId!=='string'||!/^SIAC__[a-z0-9][a-z0-9-]{2,59}$/.test(raw.contractId))throw Error();}catch{return json(400,{error:'invalid_request'});}
  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Tegucigalpa',year:'numeric',month:'2-digit',day:'2-digit'}).format(now());
- try{return json(200,reviewSiacOnboarding(raw.contractId,await fetchExistingSiacRecords({project,id:raw.contractId,authorization:request.headers.get('authorization'),fetcher}),today));}catch{return json(409,{error:'commercial_review_pending',activationPerformed:false,licenseApplied:false});}
+ try{const review=reviewSiacOnboarding(raw.contractId,await fetchExistingSiacRecords({project,id:raw.contractId,authorization:request.headers.get('authorization'),fetcher}),today);return json(200,{...review,revision:await reviewRevision(review)});}catch{return json(409,{error:'commercial_review_pending',activationPerformed:false,licenseApplied:false});}
 }
 export async function prepareCommercialPlan(id,records,today,{sync=false}={}){
  if(typeof id!=='string'||!key.test(id)||!Array.isArray(records)||records.length!==4)throw Error('Se requiere un contrato ficticio QA.');
