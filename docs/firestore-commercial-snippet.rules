@@ -216,7 +216,8 @@ function ncExistingRequest(d,id) {
  let claim = /databases/$(database)/documents/nexoraInstallationD1Claims/$(d.databaseId);
  let profile = /databases/$(database)/documents/nexoraCompanyProfiles/$(id);
  return d.keys().hasOnly(['contractId','product','clientKey','accountId','databaseId','url','alias','state','source','createdBy','createdAt'])
- && d.contractId == id && d.product == 'LOTIGEST' && ncKey(d.clientKey) && id == 'LOTIGEST__'+d.clientKey && exists(profile)
+ && d.contractId == id && d.product in ['LOTIGEST','SIAC'] && ncKey(d.clientKey) && id == d.product+'__'+d.clientKey && existsAfter(profile) && getAfter(profile).data.product == d.product && getAfter(profile).data.clientKey == d.clientKey
+ && (d.product == 'LOTIGEST' || (d.accountId == '6a3b86dad85c1e977bafaab33fd35cf2' && d.databaseId == '1175716e-98dc-4d9b-b744-5794dfeb637f' && d.url == 'https://siac-server-centro-medico.nexorasystems.workers.dev' && d.alias == ''))
  && d.accountId is string && d.accountId.matches('^[a-f0-9]{32}$')
  && d.databaseId is string && d.databaseId.matches('^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$')
  && ncInstallationOrigin(d.url) && (d.alias == '' || (ncInstallationOrigin(d.alias) && d.alias != d.url))
