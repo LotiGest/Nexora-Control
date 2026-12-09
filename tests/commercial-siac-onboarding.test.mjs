@@ -1,0 +1,18 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {reviewSiacOnboarding} from '../commercial-siac-onboarding-core.js';
+import {EXISTING_SIAC_SERVERS,normalizeLink} from '../commercial-installation-core.js';
+import {normalizeCompany} from '../commercial-company-core.js';
+import {snapshotCalendar} from '../commercial-billing-core.js';
+import {licenseChange} from '../commercial-entitlement-core.js';
+import {trialDates} from '../commercial-trials-core.js';
+const today='2026-12-09',clientKey='clinic-cmsm-qa',id='SIAC__'+clientKey,s=EXISTING_SIAC_SERVERS[0];
+const profile={...normalizeCompany({product:'SIAC',clientKey,name:'Clínica ficticia',ownerName:'QA',address:'QA',email:'qa@example.invalid',adminName:'QA',adminUsername:'admincentromedico'}),version:1};
+const line={product:'SIAC',code:'profesional',name:'Profesional',kind:'plan',catalogVersion:1,initialCents:900000,feeCents:250000,cadence:'monthly',cycles:0};
+const lab={...line,kind:'module',code:'lab-basic',name:'Básico',initialCents:0,feeCents:0};
+const agreement={product:'SIAC',clientKey,name:profile.name,reference:'QA',status:'agreed',version:1,lines:[line,lab]};
+const link=normalizeLink({product:'SIAC',clientKey,...s}),claim={contractId:id,databaseId:s.databaseId};
+const base={profile,agreement,link,claim,calendar:null,license:null,trial:{contractId:id,version:1,...trialDates(today,30)}};
+const review=(override={},date=today)=>reviewSiacOnboarding(id,{...base,...override},date);
+test('trial review preserves exclusive installation and inclusive expiry mapping',()=>{const p=review();assert.equal(p.mode,'trial');assert.equal(p.installationId,'cmsm-clinica');assert.equal(p.expiresOn,'2027-01-07');assert.deepEqual(p.proposedModuleLicense,{version:1,laboratory:'basic',expiresOn:'2027-01-07'});assert.equal(p.activationPerformed,false);assert.equal(p.licenseApplied,false);assert.equal(review({},'2027-01-07').expiresOn,'2027-01-07');assert.throws(()=>review({},'2027-01-08'));});
+test('requires matching reservation, company, contract and known supported modules',()=>{assert.throws(()=>review({claim:{...claim,contractId:'SIAC__other'}}));assert.throws(()=>review({link:{...link,url:'https://wrong.example.invalid'}}));assert.throws(()=>review({profile:{...profile,name:'Different'}}));assert.throws(()=>review({agreement:{...agreement,lines:[{...line,code:'integral'}]}}));assert.throws(()=>review({agreement:{...agreement,lines:[line,{...lab,code:'lab-plus'}]}}));assert.throws(()=>review({agreement:{...agreement,status:'inactive'}}));});
+test('contract review rejects expired, suspended, or altered agreement; does not fall back to trial',()=>{const calendar=snapshotCalendar(agreement,{initialDue:today,firstDue:'2027-01-09'});const license={...licenseChange({contract:agreement,calendar,action:'issue',input:{startsOn:today,expiresOn:'2027-01-09',graceDays:7,reason:'QA'},today}),version:1};assert.equal(review({calendar,license}).mode,'contract');assert.equal(review({calendar,license}).expiresOn,'2027-01-09');assert.throws(()=>review({calendar,license:{...license,state:'suspended'}}));assert.throws(()=>review({calendar,license},'2027-01-10'));assert.throws(()=>review({calendar,license:{...license,contractVersion:2}}));assert.throws(()=>review({calendar,license:null}));});
