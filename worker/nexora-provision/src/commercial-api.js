@@ -12,7 +12,7 @@ import {provisionJournal} from './journal.js';
 import {createCloudflareQaInfrastructure} from './cloudflare-adapter.js';
 import {initialCompanyState} from './initial-company.js';
 import {reviewSiacOnboarding} from '../../../commercial-siac-onboarding-core.js';
-import {handleCmsmInvite,reviewRevision} from './cmsm-invite-gateway.js';
+import {handleCmsmInvite,reviewRevision,validControlOrigin} from './cmsm-invite-gateway.js';
 const key=/^(?:LOTIGEST|SIAC)__qa-[a-z0-9-]{3,55}$/;
 const collections=['nexoraCompanyProfiles','nexoraCommercialContracts','nexoraBillingCalendars','nexoraCommercialLicenses'];
 const version=x=>Number.isSafeInteger(x)&&x>0;
@@ -55,7 +55,8 @@ export async function fetchExistingSiacRecords({project,id,authorization,fetcher
 }
 async function handleExistingSiacReview(request,env,{verify,fetcher,now}){
  if(request.method!=='POST')return json(405,{error:'method_not_allowed'});
- if(request.headers.get('origin')!==new URL(request.url).origin)return json(403,{error:'forbidden_origin'});
+ const allowed=env.NEXORA_ENVIRONMENT==='production'?env.NEXORA_CONTROL_ORIGIN:new URL(request.url).origin;
+ if(!validControlOrigin(allowed)||request.headers.get('origin')!==allowed)return json(403,{error:'forbidden_origin'});
  if(!['production','qa'].includes(env.NEXORA_ENVIRONMENT))return json(503,{error:'review_not_configured'});
  let project;try{project=firebaseProject(env);const admin=await verify(request.headers.get('authorization'),env);if(admin.project!==project)throw new AuthFailure(403,'Invalid project.');}catch(e){return json(e instanceof AuthFailure?e.status:503,{error:'authorization_failed'});}
  let raw;try{raw=await readJsonLimited(request,1024);if(!raw||typeof raw!=='object'||Array.isArray(raw)||Object.keys(raw).length!==1||typeof raw.contractId!=='string'||!/^SIAC__[a-z0-9][a-z0-9-]{2,59}$/.test(raw.contractId))throw Error();}catch{return json(400,{error:'invalid_request'});}
