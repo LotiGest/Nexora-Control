@@ -12,6 +12,7 @@ import {provisionJournal} from './journal.js';
 import {createCloudflareQaInfrastructure} from './cloudflare-adapter.js';
 import {initialCompanyState} from './initial-company.js';
 import {reviewSiacOnboarding} from '../../../commercial-siac-onboarding-core.js';
+import {handleCmsmInvite} from './cmsm-invite-gateway.js';
 const key=/^(?:LOTIGEST|SIAC)__qa-[a-z0-9-]{3,55}$/;
 const collections=['nexoraCompanyProfiles','nexoraCommercialContracts','nexoraBillingCalendars','nexoraCommercialLicenses'];
 const version=x=>Number.isSafeInteger(x)&&x>0;
@@ -82,6 +83,7 @@ export function createProvisionWorker({verify=verifyFirebaseAdmin,fetcher=fetch,
  return {async fetch(request,env={}){
   const path=new URL(request.url).pathname;
   if(path==='/api/provision/siac-existing-review')return handleExistingSiacReview(request,env,{verify,fetcher,now});
+  if(path==='/api/provision/siac-existing-invite')return handleCmsmInvite(request,env,{verify,now,loadRecords:args=>fetchExistingSiacRecords({...args,fetcher})});
   if(request.method!=='POST'||!['/api/provision/preview','/api/provision/prepare','/api/provision/sync-preview','/api/provision/sync','/api/provision/siac-invite'].includes(path))return json(404,{error:'not_found'});
   if(request.headers.get('origin')!==new URL(request.url).origin)return json(403,{error:'forbidden_origin'});
   let project,admin;try{project=firebaseProject(env,true);admin=await verify(request.headers.get('authorization'),env,{requireSecondFactor:path==='/api/provision/siac-invite'});if(admin.project!==project)throw new AuthFailure(403,'Proyecto incorrecto.');}catch(e){return json(e instanceof AuthFailure?e.status:503,{error:'authorization_failed'});}
