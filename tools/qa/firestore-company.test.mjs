@@ -122,3 +122,19 @@ test('reglas comerciales rechazan conceptos duplicados y módulos SIAC incompati
  await assertSucceeds(save(full));
  assert.equal((await getDoc(head)).data().lines.length,16);
 });
+
+test('SIAC company and exact CMSM server reservation commit together; no credentials or cross-client duplicate',async()=>{
+ const db=admin(),server={accountId:'6a3b86dad85c1e977bafaab33fd35cf2',databaseId:'1175716e-98dc-4d9b-b744-5794dfeb637f',url:'https://siac-server-centro-medico.nexorasystems.workers.dev',alias:''};
+ const reserve=(clientKey,patch={})=>{
+  const id='SIAC__'+clientKey,profile=doc(db,'nexoraCompanyProfiles',id),link=doc(db,'nexoraExistingInstallationRequests',id),claim=doc(db,'nexoraInstallationD1Claims',server.databaseId);
+  const row={...normalizeCompany({product:'SIAC',clientKey,name:'Clínica ficticia para pruebas',adminName:'Administrador QA',adminUsername:'admin-qa',address:'QA',ownerName:'QA',email:'qa@example.invalid'}),version:1,revisionKey:rev(301),updatedBy:'qa-admin-a',updatedAt:serverTimestamp()};
+  const b=writeBatch(db);b.set(profile,row);b.set(doc(profile,'revisions',row.revisionKey),row);b.set(link,{contractId:id,product:'SIAC',clientKey,...server,state:'pending-verification',source:'existing',createdBy:'qa-admin-a',createdAt:serverTimestamp(),...patch});b.set(claim,{contractId:id,databaseId:server.databaseId,createdBy:'qa-admin-a',createdAt:serverTimestamp()});return b.commit();
+ };
+ await assertFails(reserve('clinic-forged',{url:'https://wrong.example.invalid'}));
+ await assertFails(reserve('clinic-secret',{password:'never-store'}));
+ await assertSucceeds(reserve('clinic-cmsm-qa'));
+ await assertFails(reserve('clinic-duplicate'));
+ assert.equal((await getDoc(doc(db,'nexoraInstallationD1Claims',server.databaseId))).data().contractId,'SIAC__clinic-cmsm-qa');
+ assert.equal((await getDoc(doc(db,'nexoraExistingInstallationRequests','SIAC__clinic-cmsm-qa'))).data().state,'pending-verification');
+ assert.equal((await getDoc(doc(db,'nexoraCompanyProfiles','SIAC__clinic-duplicate'))).exists(),false);
+});
