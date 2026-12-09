@@ -31,12 +31,12 @@ export function mountCompanies({auth,db}){
  actions.append(save,reset,clinic);form.append(actions);
  let profiles=new Map(),contracts=new Map(),links=new Map(),ready=[false,false,false],subs=[],generation=0,version=0,busy=false;
  const controls=()=>{save.disabled=!(ready.every(Boolean)&&auth.currentUser&&!busy);};
- function productFields(){targetLabel.hidden=f('product').value!=='SIAC';target.disabled=targetLabel.hidden||version!==0;targetHint.hidden=targetLabel.hidden;for(const [k,,p] of counts){const el=f(k);el.disabled=f('product').value!==p;el.parentElement.hidden=el.disabled;}}
+ function productFields(){targetLabel.hidden=f('product').value!=='SIAC';target.disabled=targetLabel.hidden||links.has('SIAC__'+f('clientKey').value);targetHint.hidden=targetLabel.hidden;for(const [k,,p] of counts){const el=f(k);el.disabled=f('product').value!==p;el.parentElement.hidden=el.disabled;}}
  function fresh(){version=0;form.reset();f('legacy').disabled=false;f('legacy').value='';f('product').disabled=false;f('clientKey').value=newCompanyKey(crypto.randomUUID());productFields();status.textContent='Nueva ficha sin guardar.';controls();}
  function legacyOptions(){const current=f('legacy').value;f('legacy').replaceChildren(new Option('Nueva empresa independiente',''));for(const [id,c] of contracts)if(!profiles.has(id))f('legacy').append(new Option(labels[c.product]+' · '+c.name,id));if([...f('legacy').options].some(o=>o.value===current))f('legacy').value=current;}
  f('legacy').addEventListener('change',()=>{const c=contracts.get(f('legacy').value);if(!c){fresh();return;}version=0;f('product').value=c.product;f('product').disabled=true;f('clientKey').value=c.clientKey;f('name').value=c.name;productFields();});
  f('product').addEventListener('change',productFields);reset.addEventListener('click',fresh);
- function edit(c){version=c.version;f('legacy').disabled=true;f('product').value=c.product;f('product').disabled=true;f('clientKey').value=c.clientKey;for(const [k] of [...info,...counts])f(k).value=c[k]??'';productFields();status.textContent='Editando ficha v'+version;form.scrollIntoView({block:'nearest'});}
+ function edit(c){version=c.version;target.value='';f('legacy').disabled=true;f('product').value=c.product;f('product').disabled=true;f('clientKey').value=c.clientKey;for(const [k] of [...info,...counts])f(k).value=c[k]??'';productFields();if(c.product==='SIAC'&&links.has('SIAC__'+c.clientKey))target.value=EXISTING_SIAC_SERVERS.find(s=>s.databaseId===links.get('SIAC__'+c.clientKey).databaseId)?.installationId||'';status.textContent='Editando ficha v'+version;form.scrollIntoView({block:'nearest'});}
  function previewClinic(id){
   const section=n('div'),button=n('button','Validar vista previa SIAC'),result=n('p');
   const invitation=siacInviteControls(id,auth);
