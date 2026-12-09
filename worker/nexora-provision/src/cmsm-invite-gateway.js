@@ -5,8 +5,8 @@ import {reviewSiacOnboarding} from '../../../commercial-siac-onboarding-core.js'
 const json=(status,body)=>Response.json(body,{status,headers:{'cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
 export async function handleCmsmInvite(request,env,{loadRecords,verify=verifyFirebaseAdmin,now=()=>new Date()}){
  if(request.method!=='POST')return json(405,{error:'method_not_allowed'});
- if(request.headers.get('origin')!==new URL(request.url).origin)return json(403,{error:'forbidden_origin'});
- if(env.NEXORA_ENVIRONMENT!=='production'||typeof env.NEXORA_CONTROL_ORIGIN!=='string'||env.NEXORA_CONTROL_ORIGIN!==new URL(request.url).origin)return json(503,{error:'activation_not_configured'});
+ if(env.NEXORA_ENVIRONMENT!=='production'||!validControlOrigin(env.NEXORA_CONTROL_ORIGIN))return json(503,{error:'activation_not_configured'});
+ if(request.headers.get('origin')!==env.NEXORA_CONTROL_ORIGIN)return json(403,{error:'forbidden_origin'});
  let project,admin;
  try{project=firebaseProject(env);admin=await verify(request.headers.get('authorization'),env,{requireSecondFactor:true,maxAuthAgeSeconds:600});if(admin.project!==project)throw new AuthFailure(403,'Wrong project.');}
  catch(e){return json(e instanceof AuthFailure?e.status:503,{error:'authorization_failed'});}
@@ -29,3 +29,5 @@ export async function handleCmsmInvite(request,env,{loadRecords,verify=verifyFir
 }
 
 export async function reviewRevision(review){const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(review)));return Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');}
+
+export function validControlOrigin(value){try{const u=new URL(value);return u.protocol==='https:'&&u.origin===value&&!u.username&&!u.password;}catch{return false;}}
