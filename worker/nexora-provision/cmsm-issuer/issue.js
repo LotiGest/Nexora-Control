@@ -3,7 +3,7 @@ const owner='cmsm-clinica',username='admincentromedico';
 const hex=b=>Array.from(b,x=>x.toString(16).padStart(2,'0')).join('');
 const validDate=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T12:00:00Z'))&&new Date(v+'T12:00:00Z').toISOString().slice(0,10)===v;
 export async function issueCmsmInitialAdministrator(env,input,now=Date.now()){
- if(!env.DB||env.SIAC_INSTALLATION_ID!==owner||env.NEXORA_CMSM_ISSUER!=='enabled'||input?.installationId!==owner||input?.username!==username||!/^SIAC__[a-z0-9][a-z0-9-]{2,59}$/.test(input?.contractId??'')||typeof input.operatorUid!=='string'||!input.operatorUid||input.operatorUid.length>128)throw Error('installation_unverified');
+ if(!env.DB||env.SIAC_INSTALLATION_ID!==owner||env.NEXORA_ENVIRONMENT!=='production'||env.NEXORA_CMSM_ISSUER!=='enabled'||input?.environment!=='production'||input?.installationId!==owner||input?.username!==username||!/^SIAC__[a-z0-9][a-z0-9-]{2,59}$/.test(input?.contractId??'')||typeof input.operatorUid!=='string'||!input.operatorUid||input.operatorUid.length>128)throw Error('installation_unverified');
  const license=input.license;
  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Tegucigalpa',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(now));
  if(license?.version!==1||license.laboratory!=='basic'||!validDate(license.expiresOn)||license.expiresOn<today)throw Error('license_unverified');
